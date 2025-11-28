@@ -1,6 +1,6 @@
 /**
  * Neon Sushi Strike - Main Game Logic
- * Sprint 2: UI & Game Loop (Game Over, Next Sushi, Score)
+ * Sprint 3: Polish & Release (Audio, Particles)
  */
 
 // Constants
@@ -10,20 +10,107 @@ const GRAVITY = 0.5;
 const FRICTION = 0.98;
 const BOUNCE = 0.6;
 const WALL_BOUNCE = 0.7;
-const DEAD_LINE_Y = 150; // Sushi above this line triggers Game Over
+const DEAD_LINE_Y = 150;
 
 // Sushi Types (Radius, Color, Score)
 const SUSHI_TYPES = [
-    { radius: 20, color: '#FFFFFF', name: 'Shari', score: 0 },         // 0: Base
-    { radius: 30, color: '#90EE90', name: 'Kappa', score: 10 },        // 1: Kappa Maki
-    { radius: 40, color: '#FFFF00', name: 'Tamago', score: 20 },       // 2: Tamago
-    { radius: 50, color: '#FF4500', name: 'Maguro', score: 40 },       // 3: Maguro
-    { radius: 60, color: '#FA8072', name: 'Salmon', score: 80 },       // 4: Salmon
-    { radius: 70, color: '#FF69B4', name: 'Ebi', score: 160 },         // 5: Ebi
-    { radius: 80, color: '#FFD700', name: 'Uni', score: 320 },         // 6: Uni
-    { radius: 90, color: '#FF00FF', name: 'Otoro', score: 640 },       // 7: Otoro
-    { radius: 100, color: '#00FFFF', name: 'Legend', score: 1280 }     // 8: Legend
+    { radius: 20, color: '#FFFFFF', name: 'Shari', score: 0 },
+    { radius: 30, color: '#90EE90', name: 'Kappa', score: 10 },
+    { radius: 40, color: '#FFFF00', name: 'Tamago', score: 20 },
+    { radius: 50, color: '#FF4500', name: 'Maguro', score: 40 },
+    { radius: 60, color: '#FA8072', name: 'Salmon', score: 80 },
+    { radius: 70, color: '#FF69B4', name: 'Ebi', score: 160 },
+    { radius: 80, color: '#FFD700', name: 'Uni', score: 320 },
+    { radius: 90, color: '#FF00FF', name: 'Otoro', score: 640 },
+    { radius: 100, color: '#00FFFF', name: 'Legend', score: 1280 }
 ];
+
+// Audio Controller using Web Audio API
+class AudioController {
+    constructor() {
+        this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+        this.enabled = false;
+
+        // Unlock audio context on first user interaction
+        const unlock = () => {
+            if (this.ctx.state === 'suspended') {
+                this.ctx.resume();
+            }
+            this.enabled = true;
+            window.removeEventListener('click', unlock);
+            window.removeEventListener('touchstart', unlock);
+        };
+        window.addEventListener('click', unlock);
+        window.addEventListener('touchstart', unlock);
+    }
+
+    playTone(freq, type, duration, vol = 0.1) {
+        if (!this.enabled) return;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+
+        gain.gain.setValueAtTime(vol, this.ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + duration);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+
+        osc.start();
+        osc.stop(this.ctx.currentTime + duration);
+    }
+
+    playShoot() {
+        // High pitch short blip
+        this.playTone(600, 'square', 0.1, 0.05);
+    }
+
+    playMerge(level) {
+        // Rising chime based on level
+        const baseFreq = 440;
+        const freq = baseFreq * Math.pow(1.05946, level * 2); // Semitones up
+        this.playTone(freq, 'sine', 0.3, 0.1);
+        setTimeout(() => this.playTone(freq * 1.5, 'sine', 0.3, 0.05), 50);
+    }
+
+    playGameOver() {
+        this.playTone(100, 'sawtooth', 1.0, 0.2);
+        setTimeout(() => this.playTone(80, 'sawtooth', 1.0, 0.2), 200);
+        setTimeout(() => this.playTone(60, 'sawtooth', 1.0, 0.2), 400);
+    }
+}
+
+// Particle System
+class Particle {
+    constructor(x, y, color) {
+        this.x = x;
+        this.y = y;
+        this.color = color;
+        const angle = Math.random() * Math.PI * 2;
+        const speed = Math.random() * 3 + 1;
+        this.vx = Math.cos(angle) * speed;
+        this.vy = Math.sin(angle) * speed;
+        this.life = 1.0;
+        this.decay = Math.random() * 0.03 + 0.02;
+    }
+
+    update() {
+        this.x += this.vx;
+        this.y += this.vy;
+        this.life -= this.decay;
+    }
+
+    draw(ctx) {
+        ctx.globalAlpha = this.life;
+        ctx.fillStyle = this.color;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1.0;
+    }
+}
 
 class Sushi {
     constructor(x, y, typeIndex, isStatic = false) {
@@ -34,8 +121,8 @@ class Sushi {
         this.color = SUSHI_TYPES[typeIndex].color;
         this.vx = 0;
         this.vy = 0;
-        this.isStatic = isStatic; // True if waiting to be shot
-        this.isMerged = false;    // Flag to remove after merge
+        this.isStatic = isStatic;
+        this.isMerged = false;
     }
 
     update() {
@@ -48,7 +135,6 @@ class Sushi {
         this.x += this.vx;
         this.y += this.vy;
 
-        // Wall collisions
         if (this.x - this.radius < 0) {
             this.x = this.radius;
             this.vx *= -WALL_BOUNCE;
@@ -57,11 +143,9 @@ class Sushi {
             this.vx *= -WALL_BOUNCE;
         }
 
-        // Floor collision
         if (this.y + this.radius > GAME_HEIGHT) {
             this.y = GAME_HEIGHT - this.radius;
             this.vy *= -BOUNCE;
-            // Stop micro-bouncing
             if (Math.abs(this.vy) < 1) this.vy = 0;
         }
     }
@@ -76,12 +160,17 @@ class Sushi {
         ctx.stroke();
         ctx.closePath();
 
-        // Draw text (Debug/Placeholder)
+        // Simple face for character
         ctx.fillStyle = '#000';
-        ctx.font = '12px Arial';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(SUSHI_TYPES[this.typeIndex].name, this.x, this.y);
+        // Eyes
+        ctx.beginPath();
+        ctx.arc(this.x - this.radius * 0.3, this.y - this.radius * 0.1, 2, 0, Math.PI * 2);
+        ctx.arc(this.x + this.radius * 0.3, this.y - this.radius * 0.1, 2, 0, Math.PI * 2);
+        ctx.fill();
+        // Mouth
+        ctx.beginPath();
+        ctx.arc(this.x, this.y + this.radius * 0.1, this.radius * 0.3, 0, Math.PI);
+        ctx.stroke();
     }
 }
 
@@ -93,6 +182,9 @@ class Game {
         this.nextDisplayElement = document.getElementById('next-display');
         this.gameOverOverlay = document.getElementById('game-over-overlay');
         this.retryBtn = document.getElementById('retry-btn');
+
+        this.audio = new AudioController();
+        this.particles = [];
 
         this.resize();
         window.addEventListener('resize', () => this.resize());
@@ -107,8 +199,9 @@ class Game {
 
     resetGame() {
         this.sushis = [];
+        this.particles = [];
         this.currentSushi = null;
-        this.nextSushiType = Math.floor(Math.random() * 3); // Initial next
+        this.nextSushiType = Math.floor(Math.random() * 3);
         this.score = 0;
         this.isAiming = false;
         this.isGameOver = false;
@@ -120,7 +213,6 @@ class Game {
     }
 
     resize() {
-        // Maintain aspect ratio or fit window
         const container = document.getElementById('game-container');
         this.canvas.width = GAME_WIDTH;
         this.canvas.height = GAME_HEIGHT;
@@ -164,21 +256,14 @@ class Game {
         const clientX = e.clientX || e.pageX;
 
         let x = (clientX - rect.left) * scaleX;
-
-        // Clamp x
         x = Math.max(this.currentSushi.radius, Math.min(GAME_WIDTH - this.currentSushi.radius, x));
-
         this.currentSushi.x = x;
     }
 
     spawnNextSushi() {
         if (this.isGameOver) return;
-
-        // Use the pre-determined next type
         const type = this.nextSushiType;
         this.currentSushi = new Sushi(GAME_WIDTH / 2, 100, type, true);
-
-        // Determine the NEXT next type
         this.nextSushiType = Math.floor(Math.random() * 3);
         this.updateUI();
     }
@@ -187,6 +272,11 @@ class Game {
         this.scoreElement.innerText = this.score;
         this.nextDisplayElement.innerText = SUSHI_TYPES[this.nextSushiType].name;
         this.nextDisplayElement.style.color = SUSHI_TYPES[this.nextSushiType].color;
+
+        // Pulse animation
+        this.scoreElement.classList.remove('pulse');
+        void this.scoreElement.offsetWidth; // trigger reflow
+        this.scoreElement.classList.add('pulse');
     }
 
     shoot() {
@@ -196,8 +286,15 @@ class Game {
         this.sushis.push(this.currentSushi);
         this.currentSushi = null;
 
-        // Delay next spawn
+        this.audio.playShoot();
+
         setTimeout(() => this.spawnNextSushi(), 1000);
+    }
+
+    spawnParticles(x, y, color) {
+        for (let i = 0; i < 10; i++) {
+            this.particles.push(new Particle(x, y, color));
+        }
     }
 
     checkCollisions() {
@@ -212,11 +309,8 @@ class Game {
                 const minDist = s1.radius + s2.radius;
 
                 if (distance < minDist) {
-                    // Collision detected
-
-                    // Merge Logic
                     if (s1.typeIndex === s2.typeIndex && s1.typeIndex < SUSHI_TYPES.length - 1) {
-                        // Merge!
+                        // Merge
                         const newX = (s1.x + s2.x) / 2;
                         const newY = (s1.y + s2.y) / 2;
                         const newType = s1.typeIndex + 1;
@@ -224,18 +318,17 @@ class Game {
                         s1.isMerged = true;
                         s2.isMerged = true;
 
-                        // Add score
                         this.score += SUSHI_TYPES[newType].score;
                         this.updateUI();
+                        this.audio.playMerge(newType);
+                        this.spawnParticles(newX, newY, SUSHI_TYPES[newType].color);
 
-                        // Create new sushi
                         const newSushi = new Sushi(newX, newY, newType, false);
                         newSushi.vy = -2;
                         this.sushis.push(newSushi);
-
                         return;
                     } else {
-                        // Physics Response
+                        // Physics
                         const angle = Math.atan2(dy, dx);
                         const sin = Math.sin(angle);
                         const cos = Math.cos(angle);
@@ -263,21 +356,15 @@ class Game {
                 }
             }
         }
-
         this.sushis = this.sushis.filter(s => !s.isMerged);
     }
 
     checkGameOver() {
         if (this.isGameOver) return;
-
-        // Check if any sushi is above DEAD_LINE_Y and is relatively stable
         let isOverflowing = false;
 
         for (const sushi of this.sushis) {
-            // Ignore just spawned or falling sushis (simple check)
-            // A better check would be velocity
             const speed = Math.sqrt(sushi.vx * sushi.vx + sushi.vy * sushi.vy);
-
             if (sushi.y - sushi.radius < DEAD_LINE_Y && speed < 1.0) {
                 isOverflowing = true;
                 break;
@@ -286,7 +373,7 @@ class Game {
 
         if (isOverflowing) {
             this.gameOverTimer++;
-            if (this.gameOverTimer > 120) { // 2 seconds (60fps)
+            if (this.gameOverTimer > 120) {
                 this.triggerGameOver();
             }
         } else {
@@ -296,17 +383,11 @@ class Game {
 
     triggerGameOver() {
         this.isGameOver = true;
+        this.audio.playGameOver();
         this.gameOverOverlay.classList.remove('hidden');
     }
 
     loop() {
-        if (this.isGameOver) {
-            // Still draw but don't update physics? Or maybe slow motion?
-            // For now, just stop updating physics
-            // return; 
-        }
-
-        // Clear
         this.ctx.fillStyle = '#050510';
         this.ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
 
@@ -319,16 +400,22 @@ class Game {
         this.ctx.stroke();
         this.ctx.setLineDash([]);
 
-        // Update & Draw Active Sushis
+        // Update & Draw Particles
+        this.particles = this.particles.filter(p => p.life > 0);
+        this.particles.forEach(p => {
+            p.update();
+            p.draw(this.ctx);
+        });
+
+        // Update & Draw Sushis
         this.sushis.forEach(sushi => {
             if (!this.isGameOver) sushi.update();
             sushi.draw(this.ctx);
         });
 
-        // Draw Current Sushi (Aiming)
         if (this.currentSushi) {
             this.currentSushi.draw(this.ctx);
-            // Draw aiming line
+            // Aiming line
             this.ctx.beginPath();
             this.ctx.moveTo(this.currentSushi.x, this.currentSushi.y);
             this.ctx.lineTo(this.currentSushi.x, GAME_HEIGHT);
@@ -347,7 +434,6 @@ class Game {
     }
 }
 
-// Start Game
 window.onload = () => {
     new Game();
 };
