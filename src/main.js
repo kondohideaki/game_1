@@ -1,6 +1,6 @@
 /**
  * Neon Sushi Strike - Main Game Logic
- * Sprint 1: Core Mechanics (Shooting, Collision, Merge)
+ * Sprint 2: UI & Game Loop (Game Over, Next Sushi, Score)
  */
 
 // Constants
@@ -10,6 +10,7 @@ const GRAVITY = 0.5;
 const FRICTION = 0.98;
 const BOUNCE = 0.6;
 const WALL_BOUNCE = 0.7;
+const DEAD_LINE_Y = 150; // Sushi above this line triggers Game Over
 
 // Sushi Types (Radius, Color, Score)
 const SUSHI_TYPES = [
@@ -89,21 +90,33 @@ class Game {
         this.canvas = document.getElementById('game-canvas');
         this.ctx = this.canvas.getContext('2d');
         this.scoreElement = document.getElementById('score');
-        
+        this.nextDisplayElement = document.getElementById('next-display');
+        this.gameOverOverlay = document.getElementById('game-over-overlay');
+        this.retryBtn = document.getElementById('retry-btn');
+
         this.resize();
         window.addEventListener('resize', () => this.resize());
-
-        this.sushis = [];
-        this.currentSushi = null;
-        this.nextSushiType = 0;
-        this.score = 0;
-        this.isAiming = false;
+        this.retryBtn.addEventListener('click', () => this.resetGame());
 
         this.initInput();
-        this.spawnNextSushi();
-        
+        this.resetGame();
+
         this.loop = this.loop.bind(this);
         requestAnimationFrame(this.loop);
+    }
+
+    resetGame() {
+        this.sushis = [];
+        this.currentSushi = null;
+        this.nextSushiType = Math.floor(Math.random() * 3); // Initial next
+        this.score = 0;
+        this.isAiming = false;
+        this.isGameOver = false;
+        this.gameOverTimer = 0;
+
+        this.updateUI();
+        this.gameOverOverlay.classList.add('hidden');
+        this.spawnNextSushi();
     }
 
     resize() {
@@ -111,15 +124,11 @@ class Game {
         const container = document.getElementById('game-container');
         this.canvas.width = GAME_WIDTH;
         this.canvas.height = GAME_HEIGHT;
-        
-        // Scale canvas via CSS to fit container
-        const rect = container.getBoundingClientRect();
-        // We keep internal resolution at GAME_WIDTH x GAME_HEIGHT
     }
 
     initInput() {
         const onInputStart = (e) => {
-            if (!this.currentSushi) return;
+            if (this.isGameOver || !this.currentSushi) return;
             this.isAiming = true;
             this.updateAim(e);
         };
@@ -138,7 +147,7 @@ class Game {
         this.canvas.addEventListener('mousedown', onInputStart);
         this.canvas.addEventListener('mousemove', onInputMove);
         this.canvas.addEventListener('mouseup', onInputEnd);
-        
+
         this.canvas.addEventListener('touchstart', (e) => onInputStart(e.touches[0]));
         this.canvas.addEventListener('touchmove', (e) => {
             e.preventDefault();
@@ -149,30 +158,41 @@ class Game {
 
     updateAim(e) {
         if (!this.currentSushi) return;
-        
+
         const rect = this.canvas.getBoundingClientRect();
         const scaleX = this.canvas.width / rect.width;
         const clientX = e.clientX || e.pageX;
-        
+
         let x = (clientX - rect.left) * scaleX;
-        
+
         // Clamp x
         x = Math.max(this.currentSushi.radius, Math.min(GAME_WIDTH - this.currentSushi.radius, x));
-        
+
         this.currentSushi.x = x;
     }
 
     spawnNextSushi() {
-        // Random type 0-2 (Shari, Kappa, Tamago)
-        const type = Math.floor(Math.random() * 3);
+        if (this.isGameOver) return;
+
+        // Use the pre-determined next type
+        const type = this.nextSushiType;
         this.currentSushi = new Sushi(GAME_WIDTH / 2, 100, type, true);
+
+        // Determine the NEXT next type
+        this.nextSushiType = Math.floor(Math.random() * 3);
+        this.updateUI();
+    }
+
+    updateUI() {
+        this.scoreElement.innerText = this.score;
+        this.nextDisplayElement.innerText = SUSHI_TYPES[this.nextSushiType].name;
+        this.nextDisplayElement.style.color = SUSHI_TYPES[this.nextSushiType].color;
     }
 
     shoot() {
         if (!this.currentSushi) return;
         this.currentSushi.isStatic = false;
-        // Initial drop velocity
-        this.currentSushi.vy = 5; 
+        this.currentSushi.vy = 5;
         this.sushis.push(this.currentSushi);
         this.currentSushi = null;
 
@@ -193,36 +213,33 @@ class Game {
 
                 if (distance < minDist) {
                     // Collision detected
-                    
+
                     // Merge Logic
                     if (s1.typeIndex === s2.typeIndex && s1.typeIndex < SUSHI_TYPES.length - 1) {
                         // Merge!
                         const newX = (s1.x + s2.x) / 2;
                         const newY = (s1.y + s2.y) / 2;
                         const newType = s1.typeIndex + 1;
-                        
+
                         s1.isMerged = true;
                         s2.isMerged = true;
-                        
+
                         // Add score
                         this.score += SUSHI_TYPES[newType].score;
-                        this.scoreElement.innerText = this.score;
+                        this.updateUI();
 
                         // Create new sushi
                         const newSushi = new Sushi(newX, newY, newType, false);
-                        // Add some pop velocity
-                        newSushi.vy = -2; 
+                        newSushi.vy = -2;
                         this.sushis.push(newSushi);
-                        
-                        // Break to avoid double processing
-                        return; 
+
+                        return;
                     } else {
-                        // Physics Response (Simple impulse)
+                        // Physics Response
                         const angle = Math.atan2(dy, dx);
                         const sin = Math.sin(angle);
                         const cos = Math.cos(angle);
 
-                        // Overlap correction
                         const overlap = minDist - distance;
                         const correction = overlap / 2;
                         s1.x -= cos * correction;
@@ -230,22 +247,13 @@ class Game {
                         s2.x += cos * correction;
                         s2.y += sin * correction;
 
-                        // Velocity exchange (simplified)
-                        // Ideally should use mass, but assuming equal mass for simplicity or radius based
-                        // For now, just a simple bounce effect
-                        const v1 = Math.sqrt(s1.vx * s1.vx + s1.vy * s1.vy);
-                        const v2 = Math.sqrt(s2.vx * s2.vx + s2.vy * s2.vy);
-                        
-                        // Very basic elastic collision approximation
-                        // Swap velocities roughly
                         const tempVx = s1.vx;
                         const tempVy = s1.vy;
-                        s1.vx = s2.vx * 0.8; // Dampen
+                        s1.vx = s2.vx * 0.8;
                         s1.vy = s2.vy * 0.8;
                         s2.vx = tempVx * 0.8;
                         s2.vy = tempVy * 0.8;
-                        
-                        // Add some separation force
+
                         const force = 0.5;
                         s1.vx -= cos * force;
                         s1.vy -= sin * force;
@@ -255,19 +263,65 @@ class Game {
                 }
             }
         }
-        
-        // Remove merged sushis
+
         this.sushis = this.sushis.filter(s => !s.isMerged);
     }
 
+    checkGameOver() {
+        if (this.isGameOver) return;
+
+        // Check if any sushi is above DEAD_LINE_Y and is relatively stable
+        let isOverflowing = false;
+
+        for (const sushi of this.sushis) {
+            // Ignore just spawned or falling sushis (simple check)
+            // A better check would be velocity
+            const speed = Math.sqrt(sushi.vx * sushi.vx + sushi.vy * sushi.vy);
+
+            if (sushi.y - sushi.radius < DEAD_LINE_Y && speed < 1.0) {
+                isOverflowing = true;
+                break;
+            }
+        }
+
+        if (isOverflowing) {
+            this.gameOverTimer++;
+            if (this.gameOverTimer > 120) { // 2 seconds (60fps)
+                this.triggerGameOver();
+            }
+        } else {
+            this.gameOverTimer = 0;
+        }
+    }
+
+    triggerGameOver() {
+        this.isGameOver = true;
+        this.gameOverOverlay.classList.remove('hidden');
+    }
+
     loop() {
+        if (this.isGameOver) {
+            // Still draw but don't update physics? Or maybe slow motion?
+            // For now, just stop updating physics
+            // return; 
+        }
+
         // Clear
         this.ctx.fillStyle = '#050510';
         this.ctx.fillRect(0, 0, GAME_WIDTH, GAME_HEIGHT);
 
+        // Draw Dead Line
+        this.ctx.beginPath();
+        this.ctx.moveTo(0, DEAD_LINE_Y);
+        this.ctx.lineTo(GAME_WIDTH, DEAD_LINE_Y);
+        this.ctx.strokeStyle = 'rgba(255, 0, 0, 0.5)';
+        this.ctx.setLineDash([10, 10]);
+        this.ctx.stroke();
+        this.ctx.setLineDash([]);
+
         // Update & Draw Active Sushis
         this.sushis.forEach(sushi => {
-            sushi.update();
+            if (!this.isGameOver) sushi.update();
             sushi.draw(this.ctx);
         });
 
@@ -284,7 +338,10 @@ class Game {
             this.ctx.setLineDash([]);
         }
 
-        this.checkCollisions();
+        if (!this.isGameOver) {
+            this.checkCollisions();
+            this.checkGameOver();
+        }
 
         requestAnimationFrame(this.loop);
     }

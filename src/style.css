@@ -11,7 +11,8 @@ body {
     padding: 0;
     background-color: var(--bg-color);
     color: var(--text-color);
-    font-family: 'Courier New', Courier, monospace; /* Retro feel */
+    font-family: 'Courier New', Courier, monospace;
+    /* Retro feel */
     overflow: hidden;
     display: flex;
     justify-content: center;
@@ -23,7 +24,8 @@ body {
     position: relative;
     width: 100%;
     height: 100%;
-    max-width: 480px; /* Mobile first constraint */
+    max-width: 480px;
+    /* Mobile first constraint */
     background-color: #111;
     box-shadow: 0 0 20px var(--neon-cyan);
 }
@@ -47,6 +49,7 @@ canvas {
     font-size: 20px;
     font-weight: bold;
     text-shadow: 2px 2px 0px #000;
+    z-index: 10;
 }
 
 #score-board {
@@ -55,4 +58,47 @@ canvas {
 
 #next-sushi {
     color: var(--neon-pink);
+}
+
+/* Game Over Overlay */
+#game-over-overlay {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background-color: rgba(0, 0, 0, 0.85);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    z-index: 20;
+}
+
+#game-over-overlay.hidden {
+    display: none;
+}
+
+#game-over-overlay h1 {
+    font-size: 48px;
+    color: var(--neon-pink);
+    text-shadow: 0 0 10px var(--neon-pink);
+    margin-bottom: 20px;
+}
+
+#retry-btn {
+    background-color: transparent;
+    color: var(--neon-cyan);
+    border: 2px solid var(--neon-cyan);
+    padding: 10px 30px;
+    font-size: 24px;
+    font-family: inherit;
+    cursor: pointer;
+    transition: all 0.2s;
+    box-shadow: 0 0 10px var(--neon-cyan);
+}
+
+#retry-btn:hover {
+    background-color: var(--neon-cyan);
+    color: #000;
 }
