@@ -1,0 +1,58 @@
+:root {
+    --bg-color: #050510;
+    --neon-pink: #FF00FF;
+    --neon-cyan: #00FFFF;
+    --neon-green: #39FF14;
+    --text-color: #FFFFFF;
+}
+
+body {
+    margin: 0;
+    padding: 0;
+    background-color: var(--bg-color);
+    color: var(--text-color);
+    font-family: 'Courier New', Courier, monospace; /* Retro feel */
+    overflow: hidden;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+}
+
+#game-container {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    max-width: 480px; /* Mobile first constraint */
+    background-color: #111;
+    box-shadow: 0 0 20px var(--neon-cyan);
+}
+
+canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+#ui-layer {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    padding: 10px;
+    box-sizing: border-box;
+    pointer-events: none;
+    display: flex;
+    justify-content: space-between;
+    font-size: 20px;
+    font-weight: bold;
+    text-shadow: 2px 2px 0px #000;
+}
+
+#score-board {
+    color: var(--neon-green);
+}
+
+#next-sushi {
+    color: var(--neon-pink);
+}

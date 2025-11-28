@@ -1,0 +1,19 @@
+# System Files
+.DS_Store
+Thumbs.db
+
+# Node modules (if we use npm later)
+node_modules/
+npm-debug.log
+
+# Editor directories
+.idea/
+.vscode/
+*.swp
+
+# Build output
+dist/
+build/
+
+# Local env
+.env
